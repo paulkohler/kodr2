@@ -130,7 +130,7 @@ function inlineMarkdown(text) {
 
 /**
  * Build one full-screen frame.
- * @param {object} state - TUI state (see tui-state.mjs)
+ * @param {import('./tui-state.mjs').TuiState} state
  * @param {{ rows: number, cols: number }} size
  * @param {number} [now] - Current epoch ms, for the elapsed clock (injectable)
  * @returns {string}
@@ -147,13 +147,25 @@ export function renderFrame(state, size, now = Date.now()) {
   const hintRow = rows - 1;
   const scrollHeight = Math.max(sepRow - 1, 1);
 
-  const visible = scrollbackWindow(state, cols, scrollHeight);
-  const pad = scrollHeight - visible.length;
+  const view = scrollbackView(state, cols, scrollHeight);
+  const visible = view.lines;
+  let pad = scrollHeight - visible.length;
+  if (state.scrollAnchor) {
+    pad = 0;
+  }
   for (let r = 0; r < scrollHeight; r += 1) {
-    lines[1 + r] = r < pad ? '' : visible[r - pad];
+    if (r >= pad) {
+      lines[1 + r] = visible[r - pad] ?? '';
+    }
   }
 
   lines[sepRow] = `${DIM}${'─'.repeat(cols)}${RESET}`;
+  if (state.scrollAnchor) {
+    lines[sepRow] = truncateAnsi(
+      `${DIM}↑ ${view.below} lines below · Ctrl+End: live${RESET}`,
+      cols,
+    );
+  }
   lines[inputRow] = truncateAnsi(inputLine(state), cols);
   lines[hintRow] = truncateAnsi(hintLine(state, cols), cols);
 
@@ -181,21 +193,104 @@ function headerLine(state, now) {
   return `${BOLD}kodr${RESET} ${DIM}${state.model}${RESET}  ${phase}${queued}  ${tokens}${cost}${elapsed}`;
 }
 
-/** The last `height` wrapped display lines of scrollback plus any live stream. */
-function scrollbackWindow(state, cols, height) {
-  const logical = state.scrollback.slice();
+// Scrollback is append-only. Cache completed lines without changing render state.
+const wrapCache = new WeakMap();
+
+function wrappedOutput(state, cols) {
+  let cache = wrapCache.get(state);
+  if (
+    !cache ||
+    cache.cols !== cols ||
+    cache.source !== state.scrollback ||
+    cache.offsets.length > state.scrollback.length
+  ) {
+    cache = { cols, source: state.scrollback, offsets: [], rows: [] };
+    wrapCache.set(state, cache);
+  }
+  for (let i = cache.offsets.length; i < state.scrollback.length; i += 1) {
+    cache.offsets.push(cache.rows.length);
+    for (const row of wrapAnsi(state.scrollback[i], cols)) {
+      cache.rows.push(row);
+    }
+  }
+  const offsets = cache.offsets.slice();
+  const live = [];
   if (state.stream) {
     for (const line of state.stream.split('\n')) {
-      logical.push(line);
+      offsets.push(cache.rows.length + live.length);
+      for (const row of wrapAnsi(renderMarkdown(line), cols)) {
+        live.push(row);
+      }
     }
   }
-  const wrapped = [];
-  for (const line of logical) {
-    for (const piece of wrapAnsi(line, cols)) {
-      wrapped.push(piece);
+  return {
+    rows: cache.rows,
+    live,
+    offsets,
+    total: cache.rows.length + live.length,
+  };
+}
+
+function viewStart(state, output, cols, height) {
+  const bottom = Math.max(0, output.total - height);
+  if (!state.scrollAnchor) {
+    return bottom;
+  }
+  const { line, column } = state.scrollAnchor;
+  const base = output.offsets[line] ?? output.total;
+  const next = output.offsets[line + 1] ?? output.total;
+  const row = Math.min(
+    base + Math.floor(column / cols),
+    Math.max(base, next - 1),
+  );
+  return Math.min(Math.max(0, output.total - 1), row);
+}
+
+/** Visible output, anchored to a logical line or following the tail. */
+export function scrollbackView(state, cols, height) {
+  const output = wrappedOutput(state, cols);
+  const start = viewStart(state, output, cols, height);
+  const end = Math.min(output.total, start + height);
+  const lines = [];
+  for (let i = start; i < end; i += 1) {
+    if (i < output.rows.length) {
+      lines.push(output.rows[i]);
+    } else {
+      lines.push(output.live[i - output.rows.length]);
     }
   }
-  return wrapped.slice(Math.max(0, wrapped.length - height));
+  return { lines, below: output.total - end };
+}
+
+/** Move by display rows; infinities jump to the beginning or live output. */
+export function scrollOutput(state, cols, height, delta) {
+  const output = wrappedOutput(state, cols);
+  const bottom = Math.max(0, output.total - height);
+  const start = viewStart(state, output, cols, height);
+  const target = Math.max(0, start + delta);
+  if (
+    target === bottom ||
+    (delta > 0 && target > bottom) ||
+    output.total <= height
+  ) {
+    state.scrollAnchor = null;
+    return;
+  }
+  // Find the logical line containing the target display row.
+  let lo = 0;
+  let hi = output.offsets.length;
+  while (lo + 1 < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (output.offsets[mid] <= target) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  state.scrollAnchor = {
+    line: lo,
+    column: (target - output.offsets[lo]) * cols,
+  };
 }
 
 function inputLine(state) {
@@ -226,7 +321,7 @@ function hintLine(state, cols) {
   if (matches.length > 0) {
     return suggestionLine(matches, cols);
   }
-  return `${DIM}enter: send · /help: commands · ctrl-c: quit${RESET}`;
+  return `${DIM}enter: send · wheel/pgup: scroll · /help: commands · ctrl-c: quit${RESET}`;
 }
 
 // Join `/name` suggestions with the same ` · ` the static hint uses, fitting to

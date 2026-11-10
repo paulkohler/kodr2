@@ -10,7 +10,7 @@
  * buffer.
  */
 
-import { emitKeypressEvents } from 'node:readline';
+import { attachTuiInput, MOUSE_ON, MOUSE_OFF } from './tui-input.mjs';
 import { formatDoctorReport, formatNotice } from './format.mjs';
 import { runDoctorChecks } from './doctor.mjs';
 import { run } from './harness.mjs';
@@ -21,7 +21,7 @@ import {
   completeCommand,
   dispatchCommand,
 } from './tui-commands.mjs';
-import { renderFrame } from './tui-render.mjs';
+import { renderFrame, scrollOutput } from './tui-render.mjs';
 import { createTuiReporter } from './tui-reporter.mjs';
 import {
   backspace,
@@ -53,6 +53,9 @@ const QUIT_CONFIRM_MS = 3000;
  * injected only by the in-process driver test (test/tui-driver.test.mjs).
  * @typedef {import('./harness.mjs').RunOptions & {
  *   quitConfirmMs?: number,
+ *   wheelScrollLines?: number,
+ *   mouseEscapeTimeoutMs?: number,
+ *   maxMouseSequenceLength?: number,
  *   stdin?: NodeJS.ReadableStream,
  *   stdout?: NodeJS.WritableStream,
  * }} TuiOptions
@@ -79,6 +82,8 @@ export function runTui(firstPrompt, options) {
   let busy = false;
   let ticker = null;
   let renderScheduled = false;
+  let renderTimer = null;
+  let detachInput = () => {};
   let approvalResolve = null;
   let cleaned = false;
   let resolveSession;
@@ -102,17 +107,20 @@ export function runTui(firstPrompt, options) {
   };
 
   function draw() {
+    if (cleaned) {
+      return;
+    }
     const rows = stdout.rows || 24;
     const cols = stdout.columns || 80;
     stdout.write(renderFrameSafe(state, rows, cols));
   }
 
   function requestRender() {
-    if (renderScheduled) {
+    if (cleaned || renderScheduled) {
       return;
     }
     renderScheduled = true;
-    setTimeout(() => {
+    renderTimer = setTimeout(() => {
       renderScheduled = false;
       draw();
     }, 16);
@@ -246,6 +254,9 @@ export function runTui(firstPrompt, options) {
     if (state.quitPending) {
       standDownQuit();
     }
+    if (handleScrollKey(key)) {
+      return;
+    }
     if (state.approval) {
       handleApprovalKey(str, key);
       return;
@@ -259,6 +270,32 @@ export function runTui(firstPrompt, options) {
       return;
     }
     handleEditKey(str, key);
+  }
+
+  function scroll(delta) {
+    if (cleaned) {
+      return;
+    }
+    const cols = Math.max(stdout.columns || 80, 8);
+    const height = Math.max((stdout.rows || 24) - 4, 1);
+    scrollOutput(state, cols, height, delta);
+    requestRender();
+  }
+
+  function handleScrollKey(key) {
+    const page = Math.max((stdout.rows || 24) - 4, 1);
+    if (key.name === 'pageup') {
+      scroll(-page);
+    } else if (key.name === 'pagedown') {
+      scroll(page);
+    } else if (key.ctrl && key.name === 'home') {
+      scroll(-Infinity);
+    } else if (key.ctrl && key.name === 'end') {
+      scroll(Infinity);
+    } else {
+      return false;
+    }
+    return true;
   }
 
   // A slash command is dispatched locally (immediately, even mid-run, since it
@@ -389,6 +426,8 @@ export function runTui(firstPrompt, options) {
       return;
     }
     cleaned = true;
+    clearTimeout(renderTimer);
+    detachInput();
     if (ticker) {
       clearInterval(ticker);
     }
@@ -404,14 +443,13 @@ export function runTui(firstPrompt, options) {
       approvalResolve = null;
       resolve({ approved: false });
     }
-    stdin.removeListener('keypress', onKey);
     stdout.removeListener('resize', requestRender);
     if (stdin.isTTY) {
       stdin.setRawMode(false);
     }
     stdin.pause();
     // Show cursor, reset scroll region, leave the alternate screen.
-    stdout.write('\x1b[?25h\x1b[r\x1b[?1049l');
+    stdout.write(`${MOUSE_OFF}\x1b[?25h\x1b[r\x1b[?1049l`);
     process.removeListener('SIGTERM', onTerm);
     process.removeListener('exit', cleanup);
     process.removeListener('uncaughtException', onFatal);
@@ -442,19 +480,25 @@ export function runTui(firstPrompt, options) {
     }
   }
 
-  emitKeypressEvents(stdin);
+  detachInput = attachTuiInput(
+    stdin,
+    onKey,
+    (direction) => {
+      scroll(direction * (options.wheelScrollLines ?? 3));
+    },
+    options,
+  );
   if (stdin.isTTY) {
     stdin.setRawMode(true);
   }
   stdin.resume();
-  stdin.on('keypress', onKey);
   stdout.on('resize', requestRender);
   process.once('SIGTERM', onTerm);
   process.on('exit', cleanup);
   process.on('uncaughtException', onFatal);
   process.on('unhandledRejection', onFatal);
 
-  stdout.write('\x1b[?1049h\x1b[?25l');
+  stdout.write(`\x1b[?1049h\x1b[?25l${MOUSE_ON}`);
   draw();
 
   if (firstPrompt?.trim()) {

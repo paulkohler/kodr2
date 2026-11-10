@@ -13,6 +13,7 @@
  * @property {string} phase
  * @property {string} status
  * @property {string[]} scrollback
+ * @property {{ line: number, column: number }|null} scrollAnchor
  * @property {string} stream
  * @property {string} input
  * @property {number} cursor
@@ -38,6 +39,8 @@ export function createTuiState(init = {}) {
     status: 'idle',
     // Scrollback holds logical (unwrapped) lines; wrapping happens at render.
     scrollback: [],
+    // Null follows live output; otherwise retain a logical reading position.
+    scrollAnchor: null,
     // In-progress streamed assistant text, not yet flushed into scrollback.
     stream: '',
     input: '',

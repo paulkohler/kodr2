@@ -25,6 +25,11 @@ It needs a real interactive terminal (it can't be combined with `--json`,
   the current turn finishes.
 - **Markdown rendering.** Assistant text is rendered inline — bold, italic,
   `code`, bullets, and headings.
+- **Scrollable output.** Use the mouse wheel or **Page Up / Page Down** to
+  browse earlier output. **Ctrl+Home** jumps to the beginning; **Ctrl+End**
+  returns to live output. Reaching the bottom also resumes following. New
+  output holds your reading position, with a count of lines below in the
+  separator. The input, status, and command approvals stay visible.
 - **Optional command approval.** Add `--approve-commands` and the TUI asks
   for `y/N` before each `run_command`; deny one and the model gets an error
   result instead of the command running.
@@ -43,6 +48,11 @@ insurance, it asks you to press it again (`press ctrl-c again to quit`). While a
 run is active the first press interrupts it (like `/stop`); a second press
 within a few seconds quits, so it's still an escape hatch mid-run. Any other key
 stands the quit down. Either way the terminal is restored cleanly on exit.
+
+Mouse reporting is enabled while the TUI runs. In terminals that support it,
+hold **Shift** while dragging to select and copy text. Mouse reporting is
+disabled again when you exit. Session output is retained in memory until exit;
+it is not a saved transcript.
 
 ### Slash commands
 

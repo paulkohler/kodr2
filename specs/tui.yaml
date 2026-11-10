@@ -56,6 +56,33 @@ constraints:
     Terminal resize (process.stdout 'resize') recomputes dimensions and
     redraws.
   - >
+    Page Up/Down scroll the output pane by a page; Ctrl+Home jumps to the
+    beginning and Ctrl+End resumes following live output. Home/End still edit
+    the prompt. Scrolling to the bottom resumes following automatically.
+    While reading earlier output, an anchor to the logical line and display
+    column holds the reading position through appended output, stream flushes,
+    and terminal resize. The separator shows lines below and the return-to-live
+    shortcut; input, header, approval prompts, and quit hints remain visible.
+  - >
+    Mouse reporting (1000 and SGR 1006) is enabled for the session and disabled
+    on every cleanup path. Vertical wheel events scroll three display rows
+    by default (options.wheelScrollLines overrides); keyboard scrolling and
+    wheel scrolling also work during approval. Shift-drag selection is left
+    to the terminal. Click, release, motion, and horizontal wheel reports do
+    not edit the prompt or answer approvals.
+  - >
+    Mouse reports are filtered before readline decodes keys, including SGR and
+    legacy reports split across input chunks. Malformed mouse reports are
+    discarded, never inserted into the prompt. Incomplete escapes expire after
+    options.mouseEscapeTimeoutMs (default 500ms); report buffering is bounded
+    by options.maxMouseSequenceLength (default 128 characters). Ordinary keys
+    and Unicode text continue through readline. Cleanup removes the filter
+    and cancels its timeout and pending redraws before leaving the screen.
+  - >
+    Wrapped completed lines are cached at the current width so each streamed
+    token or scroll movement does not rewrap the whole session. No history is
+    silently discarded; scrollback remains available for the session lifetime.
+  - >
     Input is handled in raw keypress mode (readline.emitKeypressEvents), not
     readline line-mode. The TUI owns the input buffer and cursor: printable
     insert, backspace, left/right/home/end, Enter to submit, and Tab to complete
@@ -77,6 +104,8 @@ constraints:
     and `#` headings. Chrome lines (tool calls, notices, summaries) are already
     ANSI and are not Markdown-processed. Rendering is line-scoped and
     best-effort -- snake_case identifiers and prose stars are left untouched.
+    Live streamed lines use the same transformation before wrapping so a flush
+    does not shift the reading anchor by removing Markdown markers.
   - >
     Identical notices are shown once per session; a note repeated on a later
     turn (e.g. the context-window notice emitted at the start of every run) is
@@ -106,6 +135,13 @@ constraints:
 
 tests:
   unit:
+    - scrolling clamps at both ends, follows live output by default, and resumes at the bottom
+    - the reading anchor survives new output, stream flushes, and resize
+    - scrolling leaves prompt editing state and approval prompts intact
+    - mouse filtering handles split and coalesced SGR and legacy reports without leaking input
+    - mouse filtering ignores non-vertical events and rejects malformed and oversized reports
+    - incomplete escapes expire and input cleanup removes timers and listeners
+    - completed output wrapping is reused until terminal width changes
     - createTuiState starts idle with empty scrollback and input
     - pushLine appends a logical line to scrollback
     - addToken accumulates streamed text and flushStream moves it into scrollback as lines
@@ -135,5 +171,7 @@ tests:
     - renderMarkdown leaves snake_case identifiers and prose stars alone
     - the tui reporter renders Markdown in streamed assistant text on flush
   integration:
+    - wheel and keyboard scrolling navigate real frames without modifying the prompt
+    - mouse modes are enabled on entry and disabled on quit and fatal cleanup with no later redraw
     - driving runTui with injected streams, typing /help lists the commands and /quit exits cleanly
     - typing a partial command shows autocomplete, and two Ctrl-C are needed to quit

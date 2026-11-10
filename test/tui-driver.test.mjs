@@ -9,10 +9,12 @@
  */
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { PassThrough, Writable } from 'node:stream';
 import { describe, it } from 'node:test';
 
 import { runTui } from '../src/tui.mjs';
+import { MOUSE_ON, MOUSE_OFF } from '../src/tui-input.mjs';
 
 /**
  * A fake stdin/stdout pair: write keystrokes to `stdin`, read rendered text via
@@ -29,7 +31,13 @@ function makeIo() {
       cb();
     },
   });
-  return { stdin, stdout, text: () => stripAnsi(chunks.join('')) };
+  return {
+    stdin,
+    stdout,
+    text: () => stripAnsi(chunks.join('')),
+    frame: () => stripAnsi(chunks.at(-1) || ''),
+    raw: () => chunks.join(''),
+  };
 }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping CSI (color + cursor) escapes needs the ESC control char
@@ -64,6 +72,75 @@ function waitFor(predicate, timeoutMs = 2000) {
 const baseOptions = { provider: 'lmstudio', model: 'test-model', cwd: '.' };
 
 describe('tui driver (in-process)', () => {
+  it('scrolls with the wheel and keyboard without changing the draft, then restores mouse modes', async (t) => {
+    const io = makeIo();
+    Object.assign(io.stdout, { rows: 14, columns: 80 });
+    const done = runTui('/help', {
+      ...baseOptions,
+      stdin: io.stdin,
+      stdout: io.stdout,
+      wheelScrollLines: 2,
+    });
+    t.after(() => io.stdin.write('\x03\x03'));
+    await waitFor(() => io.frame().includes('/quit'));
+    assert.ok(io.raw().includes(MOUSE_ON));
+    io.stdin.write('draft');
+    io.stdin.write('\x1b[<64;');
+    io.stdin.write('5;5M');
+    await waitFor(() => io.frame().includes('2 lines below'));
+    assert.match(io.frame(), /draft/);
+    assert.doesNotMatch(io.frame(), /64;5;5M/);
+    io.stdin.write('\x1b[<65;5;5M');
+    await waitFor(() => !io.frame().includes('lines below'));
+    io.stdin.write(`\x1b[M${String.fromCharCode(96, 37, 37)}`);
+    await waitFor(() => io.frame().includes('2 lines below'));
+    io.stdin.write('\x1b[5~');
+    await waitFor(() => io.frame().includes('/help, /?'));
+    io.stdin.write('\x1b[1;5F');
+    await waitFor(() => !io.frame().includes('lines below'));
+    io.stdin.write('\x1b[1;5H');
+    await waitFor(() => io.frame().includes('lines below'));
+    io.stdin.write('\x1b[6~');
+    await waitFor(() => !io.frame().includes('lines below'));
+    // Ordinary Home/End still edit input, including after mouse navigation.
+    io.stdin.write('\x1b[H!\x1b[F?');
+    await waitFor(() => io.frame().includes('!draft?'));
+    io.stdin.write('\x03\x03extra bytes after quit');
+    await done;
+    assert.ok(io.raw().endsWith(`${MOUSE_OFF}\x1b[?25h\x1b[r\x1b[?1049l`));
+    assert.equal(io.stdin.listenerCount('data'), 0);
+    const final = io.raw();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(io.raw(), final);
+  });
+
+  it('disables mouse reporting on fatal and signal cleanup with a pending redraw', () => {
+    for (const action of [
+      "throw new Error('test fatal')",
+      "process.emit('SIGTERM')",
+    ]) {
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+        import { PassThrough } from 'node:stream';
+        import { runTui } from './src/tui.mjs';
+        runTui('/help', { stdin: new PassThrough(), stdout: process.stdout });
+        ${action};
+      `,
+        ],
+        { cwd: process.cwd(), encoding: 'utf8', timeout: 5000 },
+      );
+      assert.ok(result.status === 1 || result.status === 143, result.stderr);
+      assert.ok(result.stdout.includes(MOUSE_ON));
+      assert.ok(
+        result.stdout.endsWith(`${MOUSE_OFF}\x1b[?25h\x1b[r\x1b[?1049l`),
+      );
+    }
+  });
+
   it('lists the commands when you type /help, then quits cleanly', async () => {
     const io = makeIo();
     const done = runTui('', {
