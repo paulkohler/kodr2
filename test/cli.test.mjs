@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import {
   buildRunOptions,
@@ -219,6 +222,38 @@ describe('parseArgs', () => {
   it('defaults --max-tool-turns to 50', () => {
     const args = parseArgs(['run', 'hi']);
     assert.equal(args.maxToolTurns, 50);
+  });
+
+  it('parses successful tool-cycle limits and leaves env defaults reachable', () => {
+    const args = parseArgs([
+      'run',
+      'hi',
+      '--max-repeat-tool-cycles',
+      '3',
+      '--max-repeat-tool-cycle-length',
+      '6',
+    ]);
+    assert.equal(args.maxRepeatToolCycles, 3);
+    assert.equal(args.maxRepeatToolCycleLength, 6);
+    assert.equal(parseArgs(['run', 'hi']).maxRepeatToolCycles, null);
+    assert.equal(parseArgs(['run', 'hi']).maxRepeatToolCycleLength, null);
+  });
+
+  it('rejects invalid successful tool-cycle limits before connecting to a provider', async () => {
+    const cli = fileURLToPath(new URL('../bin/kodr.mjs', import.meta.url));
+    const exec = promisify(execFile);
+    for (const [flag, value, message] of [
+      ['--max-repeat-tool-cycles', '-1', 'non-negative integer'],
+      ['--max-repeat-tool-cycle-length', '0', 'positive integer'],
+    ]) {
+      try {
+        await exec(process.execPath, [cli, 'run', 'task', flag, value]);
+        assert.fail('invalid tool-cycle option should exit nonzero');
+      } catch (error) {
+        assert.equal(error.code, 1);
+        assert.match(error.stderr, new RegExp(message));
+      }
+    }
   });
 
   it('parses --request-timeout-ms, defaulting to null so the env var still applies', () => {
@@ -692,6 +727,19 @@ describe('kodr models', () => {
 });
 
 describe('buildRunOptions', () => {
+  it('passes successful tool-cycle limits through to every run it drives', () => {
+    const args = parseArgs([
+      'loop',
+      '--max-repeat-tool-cycles',
+      '5',
+      '--max-repeat-tool-cycle-length',
+      '7',
+    ]);
+    const options = buildRunOptions(args, '/tmp/ws', false);
+    assert.equal(options.maxRepeatToolCycles, 5);
+    assert.equal(options.maxRepeatToolCycleLength, 7);
+  });
+
   // kodr goal and kodr loop each carried a byte-identical copy of this
   // object, and both omitted every review option -- so --review-model was
   // documented, accepted, and silently inert on both commands. These lock the

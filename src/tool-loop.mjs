@@ -10,6 +10,7 @@
  * `tool_name[ARGS]{...}` as assistant text after receiving tool results.
  */
 
+import { createHash } from 'node:crypto';
 import {
   COMPACTION_THRESHOLD,
   compactMessages,
@@ -26,10 +27,16 @@ import {
 } from './tool-recovery.mjs';
 
 export const MAX_TOOL_TURNS = 50;
+export const DEFAULT_MAX_REPEAT_TOOL_CYCLES = 2;
+export const DEFAULT_MAX_REPEAT_TOOL_CYCLE_LENGTH = 4;
 
 /**
  * State for the repeated-failing-call breaker (createRepeatTracker).
  * @typedef {{ limit: number, key: string|null, count: number, stuck: boolean }} RepeatTracker
+ */
+
+/**
+ * @typedef {{ limit: number, maxLength: number, turns: string[] }} RepeatCycleTracker
  */
 
 // How many times the same (tool, error) may repeat in a row before the loop
@@ -54,6 +61,41 @@ export function maxRepeatToolErrors(option) {
     return fromEnv;
   }
   return DEFAULT_MAX_REPEAT_TOOL_ERRORS;
+}
+
+/**
+ * Repeated successful cycles after their first occurrence before stopping.
+ * @param {number} [option]
+ * @returns {number}
+ */
+export function maxRepeatToolCycles(option) {
+  if (Number.isInteger(option) && option >= 0) {
+    return option;
+  }
+  const fromEnv = Number.parseInt(process.env.KODR_MAX_REPEAT_TOOL_CYCLES, 10);
+  if (Number.isInteger(fromEnv) && fromEnv >= 0) {
+    return fromEnv;
+  }
+  return DEFAULT_MAX_REPEAT_TOOL_CYCLES;
+}
+
+/**
+ * Largest successful tool-turn sequence considered as a repeated cycle.
+ * @param {number} [option]
+ * @returns {number}
+ */
+export function maxRepeatToolCycleLength(option) {
+  if (Number.isInteger(option) && option > 0) {
+    return option;
+  }
+  const fromEnv = Number.parseInt(
+    process.env.KODR_MAX_REPEAT_TOOL_CYCLE_LENGTH,
+    10,
+  );
+  if (Number.isInteger(fromEnv) && fromEnv > 0) {
+    return fromEnv;
+  }
+  return DEFAULT_MAX_REPEAT_TOOL_CYCLE_LENGTH;
 }
 
 /**
@@ -125,6 +167,10 @@ export function isCostBudgetExceeded(spentUsd, ceilingUsd) {
  *   error) failures before the loop gives up with stoppedReason "stuck"
  *   (default DEFAULT_MAX_REPEAT_TOOL_ERRORS; 0 disables, also
  *   KODR_MAX_REPEAT_TOOL_ERRORS)
+ * @param {number} [params.maxRepeatToolCycles] - Repeated successful tool
+ *   cycles before stopping (default 2 additional repeats; 0 disables)
+ * @param {number} [params.maxRepeatToolCycleLength] - Largest cycle length to
+ *   detect (default 4 tool turns)
  * @param {number} [params.contextWindow] - Max context window in tokens (0 disables compaction)
  * @param {number} [params.compactThreshold] - Fraction of the window that triggers compaction
  * @param {{ PreToolUse: Array, PostToolUse: Array }} [params.toolHooks] - Tool hooks
@@ -172,6 +218,10 @@ export async function runToolLoop(params) {
   // model sees, and flags the loop stuck at the ceiling.
   const repeatTracker = createRepeatTracker(
     maxRepeatToolErrors(params.maxRepeatToolErrors),
+  );
+  const repeatCycleTracker = createRepeatCycleTracker(
+    maxRepeatToolCycles(params.maxRepeatToolCycles),
+    maxRepeatToolCycleLength(params.maxRepeatToolCycleLength),
   );
   // Approval gate: only active when both opted in and given a channel, so the
   // default (and every non-TUI run) executes commands exactly as before.
@@ -319,6 +369,7 @@ export async function runToolLoop(params) {
         hookCtx,
         gate,
         repeatTracker,
+        repeatCycleTracker,
       });
       if (turn.completed) {
         finalText = turn.finalText;
@@ -334,6 +385,15 @@ export async function runToolLoop(params) {
       // (the error escalated as the count rose); stop rather than burn the rest
       // of the budget on an identical broken call.
       if (repeatTracker.stuck) {
+        stoppedReason = 'stuck';
+        break;
+      }
+      if (
+        recordSuccessfulToolCycle(turn.toolEvents || [], repeatCycleTracker)
+      ) {
+        reporter.notice(
+          `stopped after a successful tool-call cycle repeated ${repeatCycleTracker.limit} times`,
+        );
         stoppedReason = 'stuck';
         break;
       }
@@ -371,11 +431,19 @@ export async function runToolLoop(params) {
  * @param {object} [ctx.hookCtx]
  * @param {object} [ctx.gate]
  * @param {RepeatTracker} [ctx.repeatTracker]
- * @returns {Promise<{ completed: boolean, finalText: string, usedTools: boolean }>}
+ * @returns {Promise<{ completed: boolean, finalText: string, usedTools: boolean, toolEvents?: Array }>}
  */
 export async function processModelResponse(response, ctx) {
   const { message } = response;
-  const { tools, messages, reporter, hookCtx, gate, repeatTracker } = ctx;
+  const {
+    tools,
+    messages,
+    reporter,
+    hookCtx,
+    gate,
+    repeatTracker,
+  } = ctx;
+  const toolEvents = [];
   if (response.finishReason === 'length') {
     appendTruncatedResponse(message, messages);
     reporter.notice(
@@ -392,6 +460,7 @@ export async function processModelResponse(response, ctx) {
     hookCtx,
     gate,
     repeatTracker,
+    toolEvents,
   );
   let recovered = false;
   if (native === 0) {
@@ -403,10 +472,11 @@ export async function processModelResponse(response, ctx) {
       hookCtx,
       gate,
       repeatTracker,
+      toolEvents,
     );
   }
   if (native > 0 || recovered) {
-    return { completed: false, finalText: '', usedTools: true };
+    return { completed: false, finalText: '', usedTools: true, toolEvents };
   }
   return {
     completed: true,
@@ -562,6 +632,7 @@ export async function executeNativeToolCalls(
   hookCtx,
   gate,
   repeatTracker,
+  toolEvents,
 ) {
   if (!message.tool_calls || message.tool_calls.length === 0) {
     return 0;
@@ -577,6 +648,13 @@ export async function executeNativeToolCalls(
       gate,
       repeatTracker,
     );
+    if (toolEvents) {
+      toolEvents.push({
+        name: recoverToolName(tc.function.name),
+        args: parseToolArguments(tc.function.arguments),
+        result,
+      });
+    }
     appendToolResult(
       messages,
       tc.id,
@@ -763,6 +841,7 @@ export async function executeRecoveredTextToolCall(
   hookCtx,
   gate,
   repeatTracker,
+  toolEvents,
 ) {
   if (message.tool_calls && message.tool_calls.length > 0) {
     return false;
@@ -781,6 +860,9 @@ export async function executeRecoveredTextToolCall(
       gate,
       repeatTracker,
     );
+    if (toolEvents) {
+      toolEvents.push({ name: call.name, args: call.args, result });
+    }
     messages.push({
       role: 'user',
       content: `Recovered text-form tool call ${call.name}. Result:\n${formatToolResultForModel(call.name, result)}`,
@@ -844,6 +926,90 @@ async function dispatchTool(
  */
 function createRepeatTracker(limit) {
   return { limit, key: null, count: 0, stuck: false };
+}
+
+function createRepeatCycleTracker(limit, maxLength) {
+  return { limit, maxLength, turns: [] };
+}
+
+/**
+ * Record one completed tool turn and report when a successful cycle repeats.
+ * @param {Array<{ name: string, args: object, result: object }>} events
+ * @param {RepeatCycleTracker} tracker
+ * @returns {boolean}
+ */
+function recordSuccessfulToolCycle(events, tracker) {
+  if (tracker.limit === 0) {
+    return false;
+  }
+  if (
+    events.length === 0 ||
+    events.some((event) => resultErrorText(event.result))
+  ) {
+    tracker.turns = [];
+    return false;
+  }
+
+  tracker.turns.push(fingerprintToolTurn(events));
+  const maxHistory = tracker.maxLength * (tracker.limit + 1);
+  if (tracker.turns.length > maxHistory) {
+    tracker.turns.splice(0, tracker.turns.length - maxHistory);
+  }
+
+  const maxCandidateLength = Math.min(
+    tracker.maxLength,
+    Math.floor(tracker.turns.length / (tracker.limit + 1)),
+  );
+  for (
+    let cycleLength = 1;
+    cycleLength <= maxCandidateLength;
+    cycleLength++
+  ) {
+    const comparedTurns = cycleLength * (tracker.limit + 1);
+    if (tracker.turns.length < comparedTurns) {
+      continue;
+    }
+    const start = tracker.turns.length - comparedTurns;
+    let matches = true;
+    for (let index = cycleLength; index < comparedTurns; index++) {
+      if (
+        tracker.turns[start + index] !==
+        tracker.turns[start + (index % cycleLength)]
+      ) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function fingerprintToolTurn(events) {
+  const normalized = events.map((event) => ({
+    name: event.name,
+    args: stableValue(event.args),
+    result: stableValue(event.result),
+  }));
+  return createHash('sha256')
+    .update(JSON.stringify(normalized))
+    .digest('hex');
+}
+
+function stableValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(stableValue);
+  }
+  if (value && typeof value === 'object') {
+    const sorted = {};
+    for (const key of Object.keys(value).sort()) {
+      sorted[key] = stableValue(value[key]);
+    }
+    return sorted;
+  }
+  return value;
 }
 
 function resultErrorText(result) {

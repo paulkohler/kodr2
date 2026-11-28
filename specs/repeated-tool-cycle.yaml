@@ -1,0 +1,79 @@
+name: repeated-tool-cycle
+status: implemented
+description: >
+  Stop the model/tool loop when the model repeats a successful tool-call cycle
+  without making progress. The existing repeat breaker handles identical
+  errors, but an Inkling 2 Mini run alternated the same successful `git log`
+  and `ls`/`cat` calls through all 50 tool turns. Since those calls succeeded,
+  the error-only breaker reset each time and the run spent turns and context
+  repeating completed work.
+
+inputs:
+  maxRepeatToolCycles:
+    type: number
+    description: >
+      Number of repeated occurrences of the same completed cycle that stops
+      the loop, after its first occurrence (default 2; 0 disables; configured
+      by --max-repeat-tool-cycles / KODR_MAX_REPEAT_TOOL_CYCLES)
+  maxRepeatToolCycleLength:
+    type: number
+    description: >
+      Largest number of consecutive tool turns considered as one cycle
+      (default 4; configured by --max-repeat-tool-cycle-length /
+      KODR_MAX_REPEAT_TOOL_CYCLE_LENGTH)
+
+outputs:
+  stoppedReason:
+    type: string
+    description: >
+      "stuck" when a successful tool-call cycle repeats past the configured
+      limit; otherwise the normal tool-loop stop reason
+
+constraints:
+  - >
+    A completed tool turn is fingerprinted from its ordered tool names,
+    normalized arguments, and serialized results; generated tool-call IDs are
+    excluded because they change across repeats
+  - >
+    Detect a repeated cycle when the same sequence of one or more completed
+    tool turns appears consecutively more times than the configured repeat
+    limit, considering candidate cycle lengths from 1 through
+    maxRepeatToolCycleLength
+  - >
+    A cycle only counts as a successful repeat when every result in every turn
+    has no error field; the existing identical-error breaker continues to
+    handle failures and retains its own message escalation
+  - >
+    Stop before requesting another model response when the repeat limit is
+    reached, and set stoppedReason to "stuck" so callers can distinguish a
+    loop that stopped for lack of progress from one that completed
+  - >
+    A different call, changed arguments, changed result, failed result, or
+    non-tool assistant response breaks the matching cycle; do not stop a model
+    merely because a tool name appears repeatedly with different work
+  - >
+    maxRepeatToolCycles defaults to 2 repeated occurrences after the initial
+    cycle, and 0 disables this breaker; the value is configurable because
+    some workflows legitimately repeat identical successful reads
+  - >
+    maxRepeatToolCycleLength defaults to 4 turns and is configurable so the
+    loop's cycle-search bound is not a hidden fixed operational limit
+  - >
+    Both settings are resolved from explicit options before their respective
+    environment variables, and the CLI flags override environment values
+
+tests:
+  unit:
+    - stops after an identical successful single-turn call repeats to the configured limit
+    - stops a repeated two-turn cycle of different successful calls
+    - excludes changing tool-call IDs from cycle identity
+    - does not stop when tool arguments change between calls
+    - does not stop when tool results change between calls
+    - does not count a cycle containing an error result as a successful repeat
+    - breaks cycle matching after a non-tool assistant response
+    - keeps the existing repeated-identical-error breaker behavior
+    - maxRepeatToolCycles uses explicit option, then environment, then default
+    - maxRepeatToolCycles set to zero disables successful-cycle detection
+    - maxRepeatToolCycleLength uses explicit option, then environment, then default
+    - CLI parses both repeat-cycle options and rejects values outside their ranges
+    - stoppedReason is "stuck" when a repeated successful cycle reaches its limit

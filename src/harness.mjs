@@ -67,6 +67,8 @@ import {
   isRunBudgetExceeded,
   MAX_TOOL_TURNS,
   maxCostUsd,
+  maxRepeatToolCycles,
+  maxRepeatToolCycleLength,
   remainingRunBudgetMs,
   runCancelled,
   runToolLoop,
@@ -144,6 +146,10 @@ export {
  * @param {number} [options.maxRepeatToolErrors] - Consecutive identical (tool, error)
  *   failures before the loop gives up with stoppedReason "stuck" (default 3; 0
  *   disables, also KODR_MAX_REPEAT_TOOL_ERRORS)
+ * @param {number} [options.maxRepeatToolCycles] - Repeated successful tool-call
+ *   cycles before stopping (default 2 additional repeats; 0 disables)
+ * @param {number} [options.maxRepeatToolCycleLength] - Largest successful
+ *   tool-call cycle to detect (default 4 tool turns)
  * @param {boolean} [options.noZdr] - Disable OpenRouter Zero Data Retention routing
  *   (on by default with the openrouter provider)
  * @param {boolean} [options.allowDataCollection] - Allow OpenRouter providers that
@@ -373,6 +379,10 @@ export async function run(prompt, options) {
     maxCostUsd: costCeilingUsd,
     maxOutputTokens: maxOutputTokens(options.maxOutputTokens),
     maxToolTurns,
+    maxRepeatToolCycles: maxRepeatToolCycles(options.maxRepeatToolCycles),
+    maxRepeatToolCycleLength: maxRepeatToolCycleLength(
+      options.maxRepeatToolCycleLength,
+    ),
     envPassthrough,
     contextWindow,
     startedAt: startedAt.toISOString(),
@@ -523,6 +533,8 @@ export async function run(prompt, options) {
       maxRunMs,
       maxToolTurns,
       maxRepeatToolErrors: options.maxRepeatToolErrors,
+      maxRepeatToolCycles: options.maxRepeatToolCycles,
+      maxRepeatToolCycleLength: options.maxRepeatToolCycleLength,
       contextWindow,
       toolHooks: toolHookSets,
       cwd,
@@ -666,6 +678,8 @@ export async function run(prompt, options) {
           maxRunMs,
           maxToolTurns,
           maxRepeatToolErrors: options.maxRepeatToolErrors,
+          maxRepeatToolCycles: options.maxRepeatToolCycles,
+          maxRepeatToolCycleLength: options.maxRepeatToolCycleLength,
           contextWindow,
           toolHooks: toolHookSets,
           cwd,
@@ -1509,7 +1523,7 @@ function formatStopReason(stoppedReason, maxToolTurns) {
     return 'stopped: the run spent its cost budget';
   }
   if (stoppedReason === 'stuck') {
-    return 'stopped: the same tool call failed repeatedly';
+    return 'stopped: the model repeated a tool-call cycle or repeated failed calls';
   }
   return `stopped after ${maxToolTurns} tool turns`;
 }

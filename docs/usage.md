@@ -56,6 +56,20 @@ shell commands. It streams the model's response as it works.
 The default is LM Studio on port 1234 with a loaded tool-capable model.
 See [Providers](providers.md) to select a model or use Ollama or OpenRouter.
 
+For example, LM Studio lists Thinking Machines Lab's compact vision-language
+model as `thinkingmachines/inkling-2-mini`. To use it with Kodr, load it in
+LM Studio with the context length you want (for example, `1048576` tokens),
+then run:
+
+```bash
+kodr "inspect the project and summarize its purpose" \
+  --model thinkingmachines/inkling-2-mini
+```
+
+LM Studio reports the context length the model is currently loaded with;
+Kodr uses the configured model ID for requests. The model can also be selected
+as the default with `KODR_MODEL=thinkingmachines/inkling-2-mini`.
+
 ```bash
 kodr "fix the failing test" --quiet
 kodr "add input validation" --cwd /path/to/your/project

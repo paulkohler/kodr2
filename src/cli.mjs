@@ -86,6 +86,8 @@ const RUN_RECORD_FILENAME =
  * @property {number|null} maxCostUsd
  * @property {number} maxToolTurns
  * @property {number|null} maxRepeatToolErrors
+ * @property {number|null} maxRepeatToolCycles
+ * @property {number|null} maxRepeatToolCycleLength
  * @property {number|null} requestTimeoutMs
  * @property {number|null} maxOutputTokens
  * @property {number|null} commandTimeoutMs
@@ -277,6 +279,28 @@ async function dispatch(args) {
     return;
   }
   if (
+    args.maxRepeatToolCycles !== null &&
+    (!Number.isInteger(args.maxRepeatToolCycles) ||
+      args.maxRepeatToolCycles < 0)
+  ) {
+    process.stderr.write(
+      '--max-repeat-tool-cycles must be a non-negative integer.\n',
+    );
+    process.exitCode = 1;
+    return;
+  }
+  if (
+    args.maxRepeatToolCycleLength !== null &&
+    (!Number.isInteger(args.maxRepeatToolCycleLength) ||
+      args.maxRepeatToolCycleLength < 1)
+  ) {
+    process.stderr.write(
+      '--max-repeat-tool-cycle-length must be a positive integer.\n',
+    );
+    process.exitCode = 1;
+    return;
+  }
+  if (
     args.requestTimeoutMs !== null &&
     (!Number.isInteger(args.requestTimeoutMs) || args.requestTimeoutMs < 1)
   ) {
@@ -393,6 +417,8 @@ async function dispatch(args) {
     maxCostUsd: args.maxCostUsd,
     maxToolTurns: args.maxToolTurns,
     maxRepeatToolErrors: args.maxRepeatToolErrors,
+    maxRepeatToolCycles: args.maxRepeatToolCycles,
+    maxRepeatToolCycleLength: args.maxRepeatToolCycleLength,
     requestTimeoutMs: args.requestTimeoutMs,
     maxOutputTokens: args.maxOutputTokens,
     commandTimeoutMs: args.commandTimeoutMs,
@@ -768,6 +794,8 @@ export function buildRunOptions(args, cwd, quiet) {
     maxCostUsd: args.maxCostUsd,
     maxToolTurns: args.maxToolTurns,
     maxRepeatToolErrors: args.maxRepeatToolErrors,
+    maxRepeatToolCycles: args.maxRepeatToolCycles,
+    maxRepeatToolCycleLength: args.maxRepeatToolCycleLength,
     requestTimeoutMs: args.requestTimeoutMs,
     maxOutputTokens: args.maxOutputTokens,
     commandTimeoutMs: args.commandTimeoutMs,
@@ -864,6 +892,10 @@ export function parseArgs(argv) {
     // reaches the resolver when the flag isn't passed -- a numeric default here
     // would always win over it (see maxRepeatToolErrors in tool-loop.mjs).
     maxRepeatToolErrors: null,
+    // Null leaves both successful-cycle environment defaults reachable when
+    // their matching CLI flags are omitted.
+    maxRepeatToolCycles: null,
+    maxRepeatToolCycleLength: null,
     // null so KODR_REQUEST_TIMEOUT_MS still reaches the resolver when the flag
     // isn't passed (same reasoning as maxRepeatToolErrors above).
     requestTimeoutMs: null,
@@ -1100,6 +1132,16 @@ export function parseArgs(argv) {
     }
     if (arg === '--max-repeat-tool-errors' && argv[i + 1]) {
       args.maxRepeatToolErrors = parseInt(argv[++i], 10);
+      i++;
+      continue;
+    }
+    if (arg === '--max-repeat-tool-cycles' && argv[i + 1]) {
+      args.maxRepeatToolCycles = parseInt(argv[++i], 10);
+      i++;
+      continue;
+    }
+    if (arg === '--max-repeat-tool-cycle-length' && argv[i + 1]) {
+      args.maxRepeatToolCycleLength = parseInt(argv[++i], 10);
       i++;
       continue;
     }
@@ -1375,6 +1417,11 @@ Options:
                                   continuations (default: 50)
   --max-repeat-tool-errors <n>    Stop after the same tool call fails this many times in a
                                   row (default: 3, or KODR_MAX_REPEAT_TOOL_ERRORS; 0 disables)
+  --max-repeat-tool-cycles <n>    Stop after this many repeats of a successful call cycle
+                                  (default: 2, or KODR_MAX_REPEAT_TOOL_CYCLES; 0 disables)
+  --max-repeat-tool-cycle-length <n>
+                                  Largest cycle length checked (default: 4, or
+                                  KODR_MAX_REPEAT_TOOL_CYCLE_LENGTH)
   --max-output-tokens <n>         Per-response token cap (0 = provider default)
                                   (or KODR_MAX_OUTPUT_TOKENS)
   --request-timeout-ms <n>        Hard per-request timeout ceiling, independent of --max-run-ms,
@@ -2104,6 +2151,8 @@ export function buildAcpOptions(args) {
     maxCostUsd: args.maxCostUsd,
     maxToolTurns: args.maxToolTurns,
     maxRepeatToolErrors: args.maxRepeatToolErrors,
+    maxRepeatToolCycles: args.maxRepeatToolCycles,
+    maxRepeatToolCycleLength: args.maxRepeatToolCycleLength,
     requestTimeoutMs: args.requestTimeoutMs,
     maxOutputTokens: args.maxOutputTokens,
     commandTimeoutMs: args.commandTimeoutMs,

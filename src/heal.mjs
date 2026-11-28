@@ -26,6 +26,10 @@ const DEFAULT_MAX_TURNS = 3;
  * @param {number} [params.maxToolTurns] - Tool-turn ceiling per heal turn (default MAX_TOOL_TURNS)
  * @param {number} [params.maxRepeatToolErrors] - Consecutive identical tool failures before
  *   the heal turn's loop gives up (forwarded to runToolLoop)
+ * @param {number} [params.maxRepeatToolCycles] - Repeated successful cycles
+ *   before stopping (forwarded to runToolLoop)
+ * @param {number} [params.maxRepeatToolCycleLength] - Largest cycle length
+ *   to detect (forwarded to runToolLoop)
  * @param {number} [params.contextWindow] - Max context window in tokens (0 disables compaction)
  * @param {number} [params.compactThreshold] - Fraction of the window that triggers compaction
  * @param {{ PreToolUse: Array, PostToolUse: Array }} [params.toolHooks] - Tool hooks for the loop
@@ -57,6 +61,8 @@ export async function heal(params) {
     maxRunMs = 0,
     maxToolTurns,
     maxRepeatToolErrors,
+    maxRepeatToolCycles,
+    maxRepeatToolCycleLength,
     contextWindow = 0,
     compactThreshold,
     toolHooks,
@@ -106,6 +112,8 @@ ${lastOutput}
       maxRunMs,
       maxToolTurns,
       maxRepeatToolErrors,
+      maxRepeatToolCycles,
+      maxRepeatToolCycleLength,
       contextWindow,
       compactThreshold,
       toolHooks,

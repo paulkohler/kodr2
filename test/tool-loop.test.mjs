@@ -14,6 +14,8 @@ import {
   isCostBudgetExceeded,
   MAX_TOOL_TURNS,
   maxCostUsd,
+  maxRepeatToolCycles,
+  maxRepeatToolCycleLength,
   maxRepeatToolErrors,
   recoverTextToolCall,
   runToolLoop,
@@ -353,6 +355,7 @@ describe('runToolLoop', () => {
       modelId: 'm',
       messages: [],
       tools: stubTools,
+      maxRepeatToolCycles: 0,
     });
 
     assert.equal(loop.completed, false);
@@ -369,6 +372,7 @@ describe('runToolLoop', () => {
       messages: [],
       tools: stubTools,
       maxToolTurns: 3,
+      maxRepeatToolCycles: 0,
     });
 
     assert.equal(loop.completed, false);
@@ -1158,6 +1162,184 @@ describe('repeated-failing-call breaker', () => {
   });
 });
 
+describe('repeated successful tool-cycle breaker', () => {
+  const tools = /** @type {any} */ ({
+    definitions: () => [],
+    dispatch: async (name, args) => ({ name, args }),
+  });
+
+  function cycleTurn(name, args, id) {
+    return {
+      message: {
+        role: 'assistant',
+        content: '',
+        tool_calls: [{
+          id,
+          type: 'function',
+          function: { name, arguments: JSON.stringify(args) },
+        }],
+      },
+      usage: { prompt: 1, completion: 1 },
+    };
+  }
+
+  it('stops a repeated successful two-turn cycle and ignores changing call IDs', async () => {
+    const client = scriptedClient([
+      cycleTurn('list_files', { path: '.' }, 'id_1'),
+      cycleTurn('git_log', { limit: 5 }, 'id_2'),
+      cycleTurn('list_files', { path: '.' }, 'id_3'),
+      cycleTurn('git_log', { limit: 5 }, 'id_4'),
+      cycleTurn('list_files', { path: '.' }, 'id_5'),
+      cycleTurn('git_log', { limit: 5 }, 'id_6'),
+    ]);
+    const loop = await runToolLoop({
+      client,
+      modelId: 'm',
+      messages: [{ role: 'user', content: 'go' }],
+      tools,
+      maxRepeatToolCycles: 2,
+      maxRepeatToolCycleLength: 2,
+    });
+    assert.equal(loop.stoppedReason, 'stuck');
+    assert.equal(loop.toolTurns, 6);
+  });
+
+  it('stops a repeated successful single-turn call at the configured limit', async () => {
+    const client = scriptedClient([cycleTurn('read_file', { path: 'a' }, 'id')]);
+    const loop = await runToolLoop({
+      client,
+      modelId: 'm',
+      messages: [{ role: 'user', content: 'go' }],
+      tools,
+      maxRepeatToolCycles: 1,
+      maxRepeatToolCycleLength: 1,
+    });
+    assert.equal(loop.stoppedReason, 'stuck');
+    assert.equal(loop.toolTurns, 2);
+  });
+
+  it('does not match when arguments change', async () => {
+    const client = scriptedClient([
+      cycleTurn('read_file', { path: 'a' }, 'id_1'),
+      cycleTurn('read_file', { path: 'b' }, 'id_2'),
+      cycleTurn('read_file', { path: 'c' }, 'id_3'),
+    ]);
+    const loop = await runToolLoop({
+      client,
+      modelId: 'm',
+      messages: [{ role: 'user', content: 'go' }],
+      tools,
+      maxRepeatToolCycles: 1,
+      maxRepeatToolCycleLength: 1,
+      maxToolTurns: 3,
+    });
+    assert.equal(loop.stoppedReason, 'tool-limit');
+    assert.equal(loop.toolTurns, 3);
+  });
+
+  it('does not match when results change for identical arguments', async () => {
+    let value = 0;
+    const changingResults = /** @type {any} */ ({
+      definitions: () => [],
+      dispatch: async () => ({ value: ++value }),
+    });
+    const client = scriptedClient([cycleTurn('read_file', { path: 'a' }, 'id')]);
+    const loop = await runToolLoop({
+      client,
+      modelId: 'm',
+      messages: [{ role: 'user', content: 'go' }],
+      tools: changingResults,
+      maxRepeatToolCycles: 1,
+      maxRepeatToolCycleLength: 1,
+      maxToolTurns: 3,
+    });
+    assert.equal(loop.stoppedReason, 'tool-limit');
+    assert.equal(loop.toolTurns, 3);
+  });
+
+  it('breaks a successful cycle across a truncated non-tool response', async () => {
+    const truncated = {
+      ...finalTurn('unfinished'),
+      finishReason: 'length',
+    };
+    const client = scriptedClient([
+      cycleTurn('read_file', { path: 'a' }, 'id_1'),
+      truncated,
+      cycleTurn('read_file', { path: 'a' }, 'id_2'),
+      truncated,
+      cycleTurn('read_file', { path: 'a' }, 'id_3'),
+    ]);
+    const loop = await runToolLoop({
+      client,
+      modelId: 'm',
+      messages: [{ role: 'user', content: 'go' }],
+      tools,
+      maxRepeatToolCycles: 1,
+      maxRepeatToolCycleLength: 1,
+      maxToolTurns: 5,
+    });
+    assert.equal(loop.stoppedReason, 'tool-limit');
+    assert.equal(loop.toolTurns, 3);
+  });
+
+  it('does not count a failing call cycle as a successful repeat', async () => {
+    const alwaysErrors = /** @type {any} */ ({
+      definitions: () => [],
+      dispatch: async () => ({ error: 'no such file' }),
+    });
+    const client = scriptedClient([cycleTurn('read_file', { path: 'missing' }, 'id')]);
+    const loop = await runToolLoop({
+      client,
+      modelId: 'm',
+      messages: [{ role: 'user', content: 'go' }],
+      tools: alwaysErrors,
+      maxRepeatToolErrors: 0,
+      maxRepeatToolCycles: 1,
+      maxRepeatToolCycleLength: 1,
+      maxToolTurns: 3,
+    });
+    assert.equal(loop.stoppedReason, 'tool-limit');
+    assert.equal(loop.toolTurns, 3);
+  });
+});
+
+describe('maxRepeatToolCycles options', () => {
+  const envKeys = [
+    'KODR_MAX_REPEAT_TOOL_CYCLES',
+    'KODR_MAX_REPEAT_TOOL_CYCLE_LENGTH',
+  ];
+  let original;
+  beforeEach(() => {
+    original = envKeys.map((key) => process.env[key]);
+  });
+  afterEach(() => {
+    for (const [index, key] of envKeys.entries()) {
+      if (original[index] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = original[index];
+      }
+    }
+  });
+
+  it('resolves explicit values, then environment, then defaults', () => {
+    process.env.KODR_MAX_REPEAT_TOOL_CYCLES = '7';
+    process.env.KODR_MAX_REPEAT_TOOL_CYCLE_LENGTH = '9';
+    assert.equal(maxRepeatToolCycles(4), 4);
+    assert.equal(maxRepeatToolCycleLength(5), 5);
+    assert.equal(maxRepeatToolCycles(undefined), 7);
+    assert.equal(maxRepeatToolCycleLength(undefined), 9);
+    delete process.env.KODR_MAX_REPEAT_TOOL_CYCLES;
+    delete process.env.KODR_MAX_REPEAT_TOOL_CYCLE_LENGTH;
+    assert.equal(maxRepeatToolCycles(undefined), 2);
+    assert.equal(maxRepeatToolCycleLength(undefined), 4);
+  });
+
+  it('allows zero to disable repeat detection', () => {
+    assert.equal(maxRepeatToolCycles(0), 0);
+  });
+});
+
 describe('maxCostUsd', () => {
   const envKey = 'KODR_MAX_COST_USD';
   let original;
@@ -1235,6 +1417,7 @@ describe('the run cost budget', () => {
       messages: [{ role: 'user', content: 'go' }],
       tools: stubTools,
       maxCostUsd: 1,
+      maxRepeatToolCycles: 0,
     });
 
     assert.equal(loop.stoppedReason, 'cost-exceeded');
@@ -1254,6 +1437,7 @@ describe('the run cost budget', () => {
       tools: stubTools,
       maxCostUsd: 1,
       spentUsd: 0.9,
+      maxRepeatToolCycles: 0,
     });
 
     assert.equal(loop.stoppedReason, 'cost-exceeded');

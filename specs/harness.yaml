@@ -71,7 +71,7 @@ outputs:
     description: Number of tool-call round trips
   stoppedReason:
     type: string
-    description: '"complete" when the model produced a final response, "tool-limit" when it hit the turn ceiling, "budget-exceeded" when maxRunMs elapsed, "cost-exceeded" when the run spent maxCostUsd, "stuck" when the same tool call failed identically maxRepeatToolErrors times in a row, "cancelled" on abort'
+    description: '"complete" when the model produced a final response, "tool-limit" when it hit the turn ceiling, "budget-exceeded" when maxRunMs elapsed, "cost-exceeded" when the run spent maxCostUsd, "stuck" when identical tool failures or a successful repeated tool-call cycle stop progress, "cancelled" on abort'
   verification:
     type: object
     description: "{ passed, command, output, exitCode }"
@@ -109,8 +109,9 @@ outputs:
     type: object
     description: >
       { cwd, prompt, provider, baseUrl, model, reviewModel, reviewProvider,
-      reviewBaseUrl, testCommand, maxHealTurns, maxRunMs, commandTimeoutMs, maxToolTurns, maxOutputTokens,
-      envPassthrough, contextWindow, startedAt }. model is the build model;
+      reviewBaseUrl, testCommand, maxHealTurns, maxRunMs, commandTimeoutMs,
+      maxToolTurns, maxRepeatToolCycles, maxRepeatToolCycleLength,
+      maxOutputTokens, envPassthrough, contextWindow, startedAt }. model is the build model;
       the review fields name the reviewer and are all null when no
       --review-model was configured (see specs/review.yaml).
   packageCommands:
@@ -207,6 +208,9 @@ constraints:
     rather than spending the rest of the budget. The ceiling is configurable,
     per the operational-limits rule. Denied calls (approval/PreToolUse) are the
     operator's choice, not a malformed model call, so they are excluded.
+  - >
+    Successful repeated tool-call cycles are stopped by the guard in
+    specs/repeated-tool-cycle.yaml; both the main run and heal loop share it
   - Run transcript saved to .kodr/runs/ after every run; the location is overridable (--runs-dir / KODR_RUNS_DIR) and saving can be disabled (--no-save / KODR_NO_SAVE) so a benchmark/container run keeps the task workspace clean
   - >
     Run transcript filenames are timestamp-first with an eight-character UUID
@@ -334,6 +338,7 @@ tests:
     - a successful call resets the repeat streak so a later failure starts fresh
     - maxRepeatToolErrors of 0 disables the breaker
     - maxRepeatToolErrors resolves option, then KODR_MAX_REPEAT_TOOL_ERRORS, then the default
+    - successful repeated tool-call cycles stop with stoppedReason "stuck" as specified in repeated-tool-cycle.yaml
     - a timeout at the run deadline is reported as budget-exceeded, not an error
     - maxCostUsd resolves the option, then KODR_MAX_COST_USD, then disabled
     - maxCostUsd takes a fraction of a dollar, not just whole units
