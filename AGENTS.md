@@ -69,7 +69,7 @@ Rules for AI agents working in this repo.
 
 ## Gotchas
 
-- Read a file before Edit/Write in the *same turn*, even if you edited it
+- Read a file before Edit/Write in the _same turn_, even if you edited it
   earlier in the session — and re-Read it after running an external
   formatter (`biome format --write` / `lint --write`) against it, since that
   changes the file on disk out from under a stale read.

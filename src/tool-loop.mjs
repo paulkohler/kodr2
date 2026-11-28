@@ -435,14 +435,7 @@ export async function runToolLoop(params) {
  */
 export async function processModelResponse(response, ctx) {
   const { message } = response;
-  const {
-    tools,
-    messages,
-    reporter,
-    hookCtx,
-    gate,
-    repeatTracker,
-  } = ctx;
+  const { tools, messages, reporter, hookCtx, gate, repeatTracker } = ctx;
   const toolEvents = [];
   if (response.finishReason === 'length') {
     appendTruncatedResponse(message, messages);
@@ -960,11 +953,7 @@ function recordSuccessfulToolCycle(events, tracker) {
     tracker.maxLength,
     Math.floor(tracker.turns.length / (tracker.limit + 1)),
   );
-  for (
-    let cycleLength = 1;
-    cycleLength <= maxCandidateLength;
-    cycleLength++
-  ) {
+  for (let cycleLength = 1; cycleLength <= maxCandidateLength; cycleLength++) {
     const comparedTurns = cycleLength * (tracker.limit + 1);
     if (tracker.turns.length < comparedTurns) {
       continue;
@@ -993,9 +982,7 @@ function fingerprintToolTurn(events) {
     args: stableValue(event.args),
     result: stableValue(event.result),
   }));
-  return createHash('sha256')
-    .update(JSON.stringify(normalized))
-    .digest('hex');
+  return createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
 }
 
 function stableValue(value) {

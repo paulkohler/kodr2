@@ -452,8 +452,8 @@ tests:
     - a no-op completion (completed, no files changed) is not green and does not commit
     - 'a "GOAL: " line routes to runGoal with goalMaxAttempts, not to run()'
     - a plain line routes to run()
-    - 'a GOAL: item gets exactly one runGoal invocation, then green or park'
-    - 'a GOAL: item''s green requires met AND filesChanged non-empty AND verification not failed'
+    - "a GOAL: item gets exactly one runGoal invocation, then green or park"
+    - "a GOAL: item's green requires met AND filesChanged non-empty AND verification not failed"
     - the park entry records the goal's attempts and reason
     # --- the five live-found bugs, as loop-level regressions ---
     - an attempt ending stoppedReason "error" waits retryBackoffMs before the retry

@@ -64,36 +64,36 @@ outputs:
     description: splitMessageThinking's name for the visible part of a message
 constraints:
   - >
-      Four input shapes, all handled: a balanced <think>...</think> block
-      (possibly repeated); an unterminated <think> with no closer, which is a
-      truncated reply and yields everything after the opener as thinking; a
-      stray closer with no opener, which is the common LM Studio case because
-      R1 and phi-4 chat templates pre-fill the opening tag into the prompt so
-      the model only ever emits </think>; and text with no tags at all, which
-      passes through unchanged.
+    Four input shapes, all handled: a balanced <think>...</think> block
+    (possibly repeated); an unterminated <think> with no closer, which is a
+    truncated reply and yields everything after the opener as thinking; a
+    stray closer with no opener, which is the common LM Studio case because
+    R1 and phi-4 chat templates pre-fill the opening tag into the prompt so
+    the model only ever emits </think>; and text with no tags at all, which
+    passes through unchanged.
   - >
-      Tags match case-insensitively and tolerate whitespace inside the
-      brackets. Anchoring differs by position, and the asymmetry is deliberate.
-      The opener must start a line: this repo carries the literal strings
-      <think> and </think> in its own source, tests, and specs, and
-      prompts/review.md asks a reviewer to quote what it found, so a
-      mid-sentence mention must not open a block and swallow the rest of the
-      reply. Real models are unaffected, since a chat template emits the
-      opening tag at the very start of the turn. Once an opener has been found
-      the closer may sit anywhere, because the block is already bounded on the
-      left and the worst a stray mention can do is end it early. A stray closer
-      with no opener at all must end a line, since with nothing bounding it on
-      the left a mid-sentence mention would discard the entire reply before it.
+    Tags match case-insensitively and tolerate whitespace inside the
+    brackets. Anchoring differs by position, and the asymmetry is deliberate.
+    The opener must start a line: this repo carries the literal strings
+    <think> and </think> in its own source, tests, and specs, and
+    prompts/review.md asks a reviewer to quote what it found, so a
+    mid-sentence mention must not open a block and swallow the rest of the
+    reply. Real models are unaffected, since a chat template emits the
+    opening tag at the very start of the turn. Once an opener has been found
+    the closer may sit anywhere, because the block is already bounded on the
+    left and the worst a stray mention can do is end it early. A stray closer
+    with no opener at all must end a line, since with nothing bounding it on
+    the left a mid-sentence mention would discard the entire reply before it.
   - >
-      A tag quoted alone on its own line still splits. That is the residual
-      limitation of line anchoring and it is accepted rather than solved:
-      skipping fenced code blocks would mean parsing Markdown, and the failure
-      is visible (the reply loses text) rather than silent (a verdict flips).
+    A tag quoted alone on its own line still splits. That is the residual
+    limitation of line anchoring and it is accepted rather than solved:
+    skipping fenced code blocks would mean parsing Markdown, and the failure
+    is visible (the reply loses text) rather than silent (a verdict flips).
   - >
-      Never throws. A non-string input returns empty visible and empty
-      thinking rather than an error -- there is no failure mode worth a
-      returned { error }, and every caller is on a path where a throw would
-      lose a model reply that cost real time to produce.
+    Never throws. A non-string input returns empty visible and empty
+    thinking rather than an error -- there is no failure mode worth a
+    returned { error }, and every caller is on a path where a throw would
+    lose a model reply that cost real time to produce.
   - Zero runtime dependencies. No ternaries in branch logic.
 
 tests:
@@ -122,14 +122,14 @@ deliverables:
 
 future:
   - >
-      Harmony-style framing (gpt-oss emits <|channel|>analysis<|message|>...)
-      is not handled -- those are not XML tags, so KODR_THINK_TAGS cannot reach
-      them. splitThinking is the right seam to add a second strategy behind if
-      that model matters later.
+    Harmony-style framing (gpt-oss emits <|channel|>analysis<|message|>...)
+    is not handled -- those are not XML tags, so KODR_THINK_TAGS cannot reach
+    them. splitThinking is the right seam to add a second strategy behind if
+    that model matters later.
   - >
-      Dropping reasoning from the outbound message array before it is replayed
-      to the provider (KODR_REPLAY_REASONING=0). Splitting the text out of
-      content does not shrink the request -- the same bytes go back on every
-      turn, just under a different field -- and for a long reasoning run that
-      prefill is real money. Deferred because it changes wire behaviour for
-      OpenRouter reasoning users too, not just local thinking models.
+    Dropping reasoning from the outbound message array before it is replayed
+    to the provider (KODR_REPLAY_REASONING=0). Splitting the text out of
+    content does not shrink the request -- the same bytes go back on every
+    turn, just under a different field -- and for a long reasoning run that
+    prefill is real money. Deferred because it changes wire behaviour for
+    OpenRouter reasoning users too, not just local thinking models.

@@ -39,7 +39,7 @@ job_record:
     - task
     - variant
     - repeat
-    - passed         # from the task's own verify (ground truth)
+    - passed # from the task's own verify (ground truth)
     - toolTurns
     - promptTokens
     - completionTokens

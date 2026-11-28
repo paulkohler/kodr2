@@ -1173,11 +1173,13 @@ describe('repeated successful tool-cycle breaker', () => {
       message: {
         role: 'assistant',
         content: '',
-        tool_calls: [{
-          id,
-          type: 'function',
-          function: { name, arguments: JSON.stringify(args) },
-        }],
+        tool_calls: [
+          {
+            id,
+            type: 'function',
+            function: { name, arguments: JSON.stringify(args) },
+          },
+        ],
       },
       usage: { prompt: 1, completion: 1 },
     };
@@ -1205,7 +1207,9 @@ describe('repeated successful tool-cycle breaker', () => {
   });
 
   it('stops a repeated successful single-turn call at the configured limit', async () => {
-    const client = scriptedClient([cycleTurn('read_file', { path: 'a' }, 'id')]);
+    const client = scriptedClient([
+      cycleTurn('read_file', { path: 'a' }, 'id'),
+    ]);
     const loop = await runToolLoop({
       client,
       modelId: 'm',
@@ -1243,7 +1247,9 @@ describe('repeated successful tool-cycle breaker', () => {
       definitions: () => [],
       dispatch: async () => ({ value: ++value }),
     });
-    const client = scriptedClient([cycleTurn('read_file', { path: 'a' }, 'id')]);
+    const client = scriptedClient([
+      cycleTurn('read_file', { path: 'a' }, 'id'),
+    ]);
     const loop = await runToolLoop({
       client,
       modelId: 'm',
@@ -1287,7 +1293,9 @@ describe('repeated successful tool-cycle breaker', () => {
       definitions: () => [],
       dispatch: async () => ({ error: 'no such file' }),
     });
-    const client = scriptedClient([cycleTurn('read_file', { path: 'missing' }, 'id')]);
+    const client = scriptedClient([
+      cycleTurn('read_file', { path: 'missing' }, 'id'),
+    ]);
     const loop = await runToolLoop({
       client,
       modelId: 'm',

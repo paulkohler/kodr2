@@ -82,17 +82,17 @@ up. Read the [backlog guide](docs/loop.md) before an unattended run.
 
 ## Guides
 
-| I want to… | Read |
-| --- | --- |
-| Run tasks, verify changes, and continue a conversation | [Everyday usage](docs/usage.md) |
-| Configure LM Studio, Ollama, or OpenRouter | [Providers](docs/providers.md) |
-| Use the interactive terminal and slash commands | [Terminal UI](docs/tui.md) |
-| Add a second model to review changes | [Code review](docs/review.md) |
-| Tune limits, inspect runs, or manage memory | [Run management](docs/runs.md) |
-| Work through a backlog | [Unattended loops](docs/loop.md) |
-| Connect Kodr to an editor | [Editor integration](docs/acp.md) |
-| Sandbox an unattended run | [OpenShell isolation](docs/openshell-isolation.md) |
-| Follow a complete example | [Build a TODO API](examples/todo-express.md) |
+| I want to…                                             | Read                                               |
+| ------------------------------------------------------ | -------------------------------------------------- |
+| Run tasks, verify changes, and continue a conversation | [Everyday usage](docs/usage.md)                    |
+| Configure LM Studio, Ollama, or OpenRouter             | [Providers](docs/providers.md)                     |
+| Use the interactive terminal and slash commands        | [Terminal UI](docs/tui.md)                         |
+| Add a second model to review changes                   | [Code review](docs/review.md)                      |
+| Tune limits, inspect runs, or manage memory            | [Run management](docs/runs.md)                     |
+| Work through a backlog                                 | [Unattended loops](docs/loop.md)                   |
+| Connect Kodr to an editor                              | [Editor integration](docs/acp.md)                  |
+| Sandbox an unattended run                              | [OpenShell isolation](docs/openshell-isolation.md) |
+| Follow a complete example                              | [Build a TODO API](examples/todo-express.md)       |
 
 Run `kodr --help` for the complete command and flag reference.
 

@@ -54,7 +54,7 @@ inputs:
     description: Response-turn ceiling for the loop, including truncated continuations, applied to both the main run and each heal turn (default 50, CLI --max-tool-turns); toolTurns counts actual tool turns only
   heartbeatMs:
     type: number
-    description: "\"Still running\" notice interval during Stop hooks and while waiting on a model response (default 30,000ms, 0 disables; KODR_HEARTBEAT_MS / CLI --heartbeat-ms)"
+    description: '"Still running" notice interval during Stop hooks and while waiting on a model response (default 30,000ms, 0 disables; KODR_HEARTBEAT_MS / CLI --heartbeat-ms)'
   priorMessages:
     type: array
     description: Messages from a prior run for continuation

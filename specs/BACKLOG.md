@@ -69,7 +69,7 @@ No open items.
   `GOAL: ` item announces its attempts too, since runGoal owns its own
   attempt loop and a judged item is the most expensive kind to be blind
   about. The position comes from the checklist's new optional `progress()`,
-  so it is the place in the *file* (`task 7/15`) rather than the count
+  so it is the place in the _file_ (`task 7/15`) rather than the count
   attempted this invocation — optional the same way `git.headSha` is, so a
   collaborator without it degrades to the iteration count. Before this the
   only progress signal was the model's own `context window ...` notice at
@@ -84,7 +84,7 @@ No open items.
   stops the run, so #8's guard keeps its teeth; proving sameness needs the
   task text, so `checklistAdapter` now spends the text alongside the line
   index. The harness also tells the model the checklist is not its to edit,
-  in its *own* system prompt (the new `checklistFile` option) rather than
+  in its _own_ system prompt (the new `checklistFile` option) rather than
   leaving it to each workspace's `AGENTS.md` — advisory, and belt and braces
   to the mark, not a substitute. A green task whose tick the model wrote
   itself now says so on stderr and on the loop record (`markedByAttempt`),
@@ -102,7 +102,7 @@ No open items.
   needs to extend the checklist
 - **#11** a cleanly-detached child outlived the run — `killTree` ran only
   from inside `runShell`, on output overflow, timeout and abort, so a command
-  that *succeeds* having detached something was reaped by nothing. Every
+  that _succeeds_ having detached something was reaped by nothing. Every
   group the runner creates is now registered and dropped again at close once
   it is empty (one `kill(-pgid, 0)` syscall, not a `ps` fork), and the run
   sweeps whatever is left before it exits — SIGTERM, then SIGKILL after
@@ -115,7 +115,7 @@ No open items.
   `nohup node server.mjs > /dev/null 2>&1 &` — exit 0 in 7ms, no timeout to
   fire, server still answering after the run. The silence was the worse half
 - **#10** a provider outage parked the task as though the model had failed
-  it — a task whose *every* attempt ends stoppedReason "error" is no longer
+  it — a task whose _every_ attempt ends stoppedReason "error" is no longer
   marked `[!]`: the tree is still rewound, the line is left `[ ]`, and the
   loop stops with reason `attempts-errored` so a rerun resumes the same task
   with nothing to hand-undo. Found in the CRM dogfooding run

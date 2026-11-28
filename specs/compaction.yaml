@@ -50,7 +50,7 @@ inputs:
     description: Per-call timeout override forwarded to the summary chat call (e.g. the run's remaining maxRunMs budget)
   heartbeatMs:
     type: number
-    description: "\"Still waiting on a model response\" notice interval, forwarded to the summary chat call (0 disables)"
+    description: '"Still waiting on a model response" notice interval, forwarded to the summary chat call (0 disables)'
   onHeartbeat:
     type: function
     description: Called with elapsed ms on each heartbeat tick, forwarded to the summary chat call

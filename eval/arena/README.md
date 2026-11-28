@@ -47,12 +47,12 @@ For each `task × variant × repeat`:
 
 ## Variants (`variants.json`)
 
-| variant | gate (`--test`) | heal turns | notes |
-|---|---|---|---|
-| baseline | off | 0 | no gate, no repair |
-| gate | on | 0 | verify, but no heal |
-| heal | on | 3 | gate + heal loop |
-| heal-no-reserve | on | 3 | `KODR_HEAL_RESERVE=0` |
+| variant         | gate (`--test`) | heal turns | notes                 |
+| --------------- | --------------- | ---------- | --------------------- |
+| baseline        | off             | 0          | no gate, no repair    |
+| gate            | on              | 0          | verify, but no heal   |
+| heal            | on              | 3          | gate + heal loop      |
+| heal-no-reserve | on              | 3          | `KODR_HEAL_RESERVE=0` |
 
 The matrix is intentionally limited to knobs Kodr exposes today. Finer
 ablations — e.g. tool-call recovery on/off — need feature flags that don't exist

@@ -7,6 +7,7 @@ A targeted, opinionated rebuild of the Kodr coding assistant. Not a port of kodr
 Kodr v1 grew into ~29k lines across 60+ source files. The journey was the point — it was a learning tool — but it also revealed what actually matters for a local coding assistant:
 
 **Worth keeping (ideas, not code):**
+
 - Zero-dependency, Node.js built-ins only (kept us honest about complexity)
 - Tools as first-class citizens (not bolted on at phase 11)
 - The harness concept: guides (feedforward context) and sensors (feedback after the model acts)
@@ -16,6 +17,7 @@ Kodr v1 grew into ~29k lines across 60+ source files. The journey was the point 
 - Process documentation alongside code
 
 **What hurt:**
+
 - 3,400-line `run-pipeline.mjs` — the monolith always wins when there's no architectural boundary
 - Feature creep through 264 phases: TUI, web server, subagents, MCP client, Docker sandbox, OpenShell, model routing, prompt caching — each individually reasonable, collectively a maintenance burden
 - Tri-state options (`false / true / 'auto'`) that made every code path a decision tree
@@ -23,6 +25,7 @@ Kodr v1 grew into ~29k lines across 60+ source files. The journey was the point 
 - `app.mjs` was split at phase 148 — 147 phases too late
 
 **What we're deliberately dropping:**
+
 - TUI / interactive mode (out of scope for v2 launch)
 - Web server / web channel
 - Subagent orchestration
@@ -32,7 +35,6 @@ Kodr v1 grew into ~29k lines across 60+ source files. The journey was the point 
 - Prompt caching optimisations
 - Session management (continuation, compaction, browsing, export)
 - Model comparison / A-B measurement
-
 
 ## Design principles
 
@@ -47,7 +49,6 @@ Kodr v1 grew into ~29k lines across 60+ source files. The journey was the point 
 5. **Feature specs, not phase files.** Every feature is defined in a spec file before implementation begins. Specs are the contract. Tests prove the contract. This replaces the "phase file + blog post + decision log + failure log" overhead with something leaner.
 
 6. **Eval-first development.** Integration tests that run real prompts against real models are not optional extras — they're how we know the tool works. Unit tests cover the deterministic parts. Evals cover the non-deterministic parts.
-
 
 ## Architecture
 
@@ -84,21 +85,20 @@ kodr2/
 
 Every module has one job and exports a small surface:
 
-| Module | Responsibility | Imports from |
-|---|---|---|
-| `cli.mjs` | Parse args, call harness | `harness` |
-| `harness.mjs` | Orchestrate the loop | `model`, `context`, `tools/index`, `apply`, `verify`, `heal`, `format` |
-| `model.mjs` | HTTP to LM Studio | nothing internal |
-| `context.mjs` | Build system prompt + file context | nothing internal |
-| `tools/index.mjs` | Registry, dispatch, schema | individual tool modules |
-| `tools/*.mjs` | Individual tool implementations | nothing internal |
-| `apply.mjs` | Safe file writes | nothing internal |
-| `verify.mjs` | Run verification commands | nothing internal |
-| `heal.mjs` | Repair loop | `model`, `format` |
-| `format.mjs` | Terminal output | nothing internal |
+| Module            | Responsibility                     | Imports from                                                           |
+| ----------------- | ---------------------------------- | ---------------------------------------------------------------------- |
+| `cli.mjs`         | Parse args, call harness           | `harness`                                                              |
+| `harness.mjs`     | Orchestrate the loop               | `model`, `context`, `tools/index`, `apply`, `verify`, `heal`, `format` |
+| `model.mjs`       | HTTP to LM Studio                  | nothing internal                                                       |
+| `context.mjs`     | Build system prompt + file context | nothing internal                                                       |
+| `tools/index.mjs` | Registry, dispatch, schema         | individual tool modules                                                |
+| `tools/*.mjs`     | Individual tool implementations    | nothing internal                                                       |
+| `apply.mjs`       | Safe file writes                   | nothing internal                                                       |
+| `verify.mjs`      | Run verification commands          | nothing internal                                                       |
+| `heal.mjs`        | Repair loop                        | `model`, `format`                                                      |
+| `format.mjs`      | Terminal output                    | nothing internal                                                       |
 
 Arrows only point down or sideways. No cycles. `harness.mjs` is the only module that touches more than two siblings.
-
 
 ## The harness loop
 
@@ -137,12 +137,12 @@ run(prompt, options) → result
 A run produces a conversation transcript (the messages array). Continuation feeds the prior transcript back as context for a follow-up prompt. This is not session management — it's just "here's what happened last time, now do this."
 
 The CLI exposes this as:
+
 ```
 kodr run "add error handling" --continue last
 ```
 
 Where `last` reads the most recent run's transcript from `.kodr/runs/`.
-
 
 ## Tools
 
@@ -156,34 +156,36 @@ export default {
     parameters: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Relative path from workspace root' }
+        path: {
+          type: 'string',
+          description: 'Relative path from workspace root',
+        },
       },
-      required: ['path']
-    }
+      required: ['path'],
+    },
   },
 
   execute: async ({ path }, context) => {
     // context.cwd, context.allow(path), etc.
     // Returns { content: string } or { error: string }
-  }
-}
+  },
+};
 ```
 
 The registry collects these, generates the `tools` array for the API call, and dispatches calls by name. No class hierarchy, no plugin system, no dynamic loading.
 
 ### Initial tool set
 
-| Tool | Purpose |
-|---|---|
-| `read_file` | Read a file's contents |
-| `write_file` | Create or overwrite a file (path-jailed to workspace) |
-| `edit_file` | Apply a targeted edit to an existing file (search/replace) |
-| `list_files` | List files in a directory (with glob support) |
-| `search` | Grep across the workspace |
-| `run_command` | Execute a shell command (configurable allowlist) |
+| Tool          | Purpose                                                    |
+| ------------- | ---------------------------------------------------------- |
+| `read_file`   | Read a file's contents                                     |
+| `write_file`  | Create or overwrite a file (path-jailed to workspace)      |
+| `edit_file`   | Apply a targeted edit to an existing file (search/replace) |
+| `list_files`  | List files in a directory (with glob support)              |
+| `search`      | Grep across the workspace                                  |
+| `run_command` | Execute a shell command (configurable allowlist)           |
 
 This is deliberately minimal. More tools (e.g., `git_diff`, `run_tests`) can be added later via specs.
-
 
 ## Feature specs
 
@@ -192,7 +194,7 @@ Every feature is defined in a YAML file under `specs/`. A spec is a simplified, 
 ```yaml
 # specs/tool-read-file.yaml
 name: read_file tool
-status: proposed  # proposed | accepted | implemented | deprecated
+status: proposed # proposed | accepted | implemented | deprecated
 description: >
   Read the contents of a file relative to the workspace root.
   Path-jailed: cannot read above the workspace directory.
@@ -242,12 +244,12 @@ proposed → accepted → implemented → (deprecated)
 
 A spec starts as `proposed` when someone writes it. It moves to `accepted` when both the interface and the test plan are agreed. It moves to `implemented` when the code exists and all listed tests pass. We can write a simple `kodr specs` command that reports coverage.
 
-
 ## Testing strategy
 
 ### Unit tests (`test/*.test.mjs`)
 
 Fast, deterministic, no network. Test the mechanical parts:
+
 - Path jailing logic
 - Tool dispatch
 - Context assembly
@@ -260,16 +262,19 @@ Run with: `node --test test/`
 ### Eval tests (`eval/*.eval.mjs`)
 
 Hit the real model via LM Studio. Slow (seconds to minutes per case). Test the non-deterministic parts:
+
 - "Given this task and this workspace, does the model produce working code?"
 - "Does the tool loop terminate?"
 - "Does healing actually fix the failure?"
 
 Each eval is a `node:test` file that:
+
 1. Sets up a fixture workspace (temp directory with known files)
 2. Calls `harness.run()` with a prompt
 3. Asserts on the outcome (files changed, verification passed, specific content present)
 
 Evals are tagged so you can run subsets:
+
 ```
 node --test eval/ --test-name-pattern "tool-loop"
 ```
@@ -281,7 +286,6 @@ Evals are expected to be flaky (model non-determinism). We track pass rates over
 We don't mock the model. If a test needs the model, it's an eval and it hits LM Studio. If a test doesn't need the model, it's a unit test and it uses no network. There is no middle ground with fake model responses — that's testing your mocks, not your system.
 
 Exception: we do record model responses in eval runs for debugging. But we never replay them as assertions.
-
 
 ## Coding standards
 
@@ -296,7 +300,6 @@ Exception: we do record model responses in eval runs for debugging. But we never
 - No `'auto'` tri-states — boolean flags only
 - File names are kebab-case: `read-file.mjs`, not `readFile.mjs`
 
-
 ## What ships first
 
 The absolute minimum to be useful:
@@ -309,7 +312,6 @@ The absolute minimum to be useful:
 
 That's the walking skeleton. Everything else (search, edit_file, run_command, verify, heal, continuation) layers on top.
 
-
 ## What this is not
 
 - Not a chat interface. One prompt in, one result out (with tool calls in between).
@@ -317,7 +319,6 @@ That's the walking skeleton. Everything else (search, edit_file, run_command, ve
 - Not a plugin platform. Tools are in the source tree, not dynamically loaded.
 - Not an agent framework. No subagents, no orchestration, no delegation.
 - Not a product. It's a development tool for us, built in public.
-
 
 ## Relationship to v1
 
@@ -331,7 +332,6 @@ Kodr 2 is not a fork or refactor of v1. It's a clean-room rebuild informed by v1
 - The principle that examples must be generated by the tool itself, never by a frontier model
 
 We may extract ideas from v1's `process/decisions.jsonl` and `process/failures.jsonl` as we hit similar problems. But we write new code.
-
 
 ## Open questions
 

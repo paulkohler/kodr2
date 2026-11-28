@@ -69,24 +69,24 @@ outputs:
 
 constraints:
   - >
-      Fail-closed in every direction. A missing, garbled, truncated, or
-      self-contradicting marker parses as not passed. A verdict is permission
-      to commit or to stop a loop; a reply the parser cannot read must never
-      be that permission.
+    Fail-closed in every direction. A missing, garbled, truncated, or
+    self-contradicting marker parses as not passed. A verdict is permission
+    to commit or to stop a loop; a reply the parser cannot read must never
+    be that permission.
   - >
-      The chain-of-thought is removed before anything is matched. This is the
-      whole reason the module exists as something other than a one-line regex.
+    The chain-of-thought is removed before anything is matched. This is the
+    whole reason the module exists as something other than a one-line regex.
   - >
-      An anchored verdict line -- one on a line of its own -- beats a
-      mid-sentence mention. Tolerates a list bullet, a blockquote marker, bold
-      markers, and a trailing period, because models decorate.
+    An anchored verdict line -- one on a line of its own -- beats a
+    mid-sentence mention. Tolerates a list bullet, a blockquote marker, bold
+    markers, and a trailing period, because models decorate.
   - >
-      When there is no anchored line at all, an unanchored first match is
-      accepted. Back-compat with every reply today's goal judge parses.
+    When there is no anchored line at all, an unanchored first match is
+    accepted. Back-compat with every reply today's goal judge parses.
   - >
-      The label alternation puts the longer label first, so "NOT MET" wins
-      over the bare "MET" it contains, and allows flexible whitespace between
-      words so a wrapped reply still parses.
+    The label alternation puts the longer label first, so "NOT MET" wins
+    over the bare "MET" it contains, and allows flexible whitespace between
+    words so a wrapped reply still parses.
   - Zero runtime dependencies. No ternaries in branch logic.
 
 tests:
@@ -113,5 +113,5 @@ deliverables:
   - src/verdict.mjs -- parseVerdict, GOAL_LABELS, REVIEW_LABELS
   - test/verdict.test.mjs
   - >
-      goal.mjs's exported parseVerdict(text) refactored onto it, keeping its
-      { met, feedback } signature so its callers and tests are untouched
+    goal.mjs's exported parseVerdict(text) refactored onto it, keeping its
+    { met, feedback } signature so its callers and tests are untouched
